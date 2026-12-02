@@ -57,4 +57,57 @@
     });
     link.href = destination.toString();
   });
+
+  const postPitchFramePaths = ['/EN/post-pitch-vturb.html', '/FR/post-pitch-vturb.html'];
+  const productionOrigin = 'https://protocolorestart.online';
+  const vslOrigin = /^https?:$/.test(window.location.protocol) && window.location.origin !== productionOrigin
+    ? window.location.origin
+    : productionOrigin;
+
+  // kiss: rewrite the known post-pitch iframe in place instead of changing the VTurb embed.
+  const syncPostPitchFrame = (frame) => {
+    if (!frame || frame.tagName !== 'IFRAME') return;
+    let source;
+    try {
+      source = new URL(frame.getAttribute('src') || '', window.location.href);
+    } catch (_) {
+      return;
+    }
+    if (!postPitchFramePaths.includes(source.pathname)) return;
+    if (source.origin !== productionOrigin && source.origin !== vslOrigin) return;
+
+    const destination = new URL(`${source.pathname}${source.search}${source.hash}`, vslOrigin);
+    utmKeys.forEach((key) => {
+      if (params.has(key)) destination.searchParams.set(key, params.get(key));
+    });
+
+    const currentHref = new URL(frame.src, window.location.href).href;
+    if (currentHref === destination.href) return;
+    frame.src = destination.href;
+  };
+
+  const syncPostPitchFrames = () => {
+    document.querySelectorAll('iframe').forEach(syncPostPitchFrame);
+  };
+
+  syncPostPitchFrames();
+  const frameObserver = new MutationObserver((mutations) => {
+    mutations.forEach((mutation) => {
+      if (mutation.type === 'attributes') {
+        syncPostPitchFrame(mutation.target);
+        return;
+      }
+      mutation.addedNodes.forEach((node) => {
+        if (node.nodeType !== 1) return;
+        if (node.tagName === 'IFRAME') syncPostPitchFrame(node);
+        node.querySelectorAll('iframe').forEach(syncPostPitchFrame);
+      });
+    });
+  });
+  frameObserver.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['src'],
+  });
 })();
